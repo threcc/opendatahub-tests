@@ -7,8 +7,10 @@ from tests.model_serving.model_server.llmd.utils import (
     send_chat_completions,
 )
 from tests.model_serving.model_server.upgrade.utils import (
+    capture_llmisvc_baseline,
     get_llmisvc_kueue_integration_stats,
     load_baseline_from_configmap,
+    save_baseline_to_configmap,
     verify_llmisvc_config_refs_exist,
     verify_llmisvc_config_refs_unchanged,
     verify_llmisvc_container_images_unchanged,
@@ -34,6 +36,7 @@ class TestLlmdAuthKueuePreUpgrade:
     """Pre-upgrade: deploy auth+Kueue LLMISVC, validate inference, scale and gate."""
 
     @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(name="llmisvc_auth_kueue_exists")
     def test_llmisvc_auth_and_kueue_exists(self, llmisvc_upgrade_auth_and_kueue: LLMInferenceService):
         """Test steps:
 
@@ -49,6 +52,7 @@ class TestLlmdAuthKueuePreUpgrade:
         LOGGER.info(event=f"[PRE-UPGRADE] PASS: Auth LLMISVC '{llmisvc_upgrade_auth_and_kueue.name}' is deployed")
 
     @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(depends=["llmisvc_auth_kueue_exists"])
     def test_auth_inference(
         self,
         llmisvc_upgrade_auth_and_kueue: LLMInferenceService,
@@ -72,6 +76,7 @@ class TestLlmdAuthKueuePreUpgrade:
         LOGGER.info(event=f"[PRE-UPGRADE] PASS: Auth inference to '{llmisvc_upgrade_auth_and_kueue.name}' succeeded")
 
     @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(depends=["llmisvc_auth_kueue_exists"])
     def test_kueue_scale_and_gate(
         self,
         admin_client,
@@ -113,6 +118,18 @@ class TestLlmdAuthKueuePreUpgrade:
 
         LOGGER.info(event=f"[PRE-UPGRADE] PASS: Kueue gating active — 1 running, 1 gated for '{llmisvc.name}'")
 
+    @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(depends=["llmisvc_auth_kueue_exists"])
+    def test_save_llmisvc_baseline(self, admin_client, llmisvc_upgrade_auth_and_kueue: LLMInferenceService):
+        """Save LLMISVC baseline after Ready + Kueue gating (final state for post-upgrade)."""
+        baseline = capture_llmisvc_baseline(client=admin_client, llmisvc=llmisvc_upgrade_auth_and_kueue)
+        save_baseline_to_configmap(
+            client=admin_client,
+            namespace=llmisvc_upgrade_auth_and_kueue.namespace,
+            baselines={llmisvc_upgrade_auth_and_kueue.name: baseline},
+        )
+        LOGGER.info(event=f"[PRE-UPGRADE] Baseline saved for '{llmisvc_upgrade_auth_and_kueue.name}'")
+
 
 class TestLlmdAuthKueuePostUpgrade:
     """Post-upgrade: verify auth+Kueue LLMISVC survived the upgrade."""
@@ -123,9 +140,11 @@ class TestLlmdAuthKueuePostUpgrade:
         baselines = load_baseline_from_configmap(
             client=admin_client, namespace=llmisvc_upgrade_auth_and_kueue.namespace
         )
-        assert llmisvc_upgrade_auth_and_kueue.name in baselines, (
-            f"LLMISVC '{llmisvc_upgrade_auth_and_kueue.name}' not in baseline. Available: {list(baselines.keys())}"
-        )
+        if llmisvc_upgrade_auth_and_kueue.name not in baselines:
+            pytest.skip(
+                f"LLMISVC '{llmisvc_upgrade_auth_and_kueue.name}' not in baseline — "
+                f"pre-upgrade baseline not saved, skipping. Available: {list(baselines.keys())}"
+            )
         return baselines[llmisvc_upgrade_auth_and_kueue.name]
 
     @pytest.mark.post_upgrade

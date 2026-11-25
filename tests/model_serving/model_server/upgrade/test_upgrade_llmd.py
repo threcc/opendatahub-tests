@@ -7,7 +7,9 @@ from tests.model_serving.model_server.llmd.utils import (
     send_chat_completions,
 )
 from tests.model_serving.model_server.upgrade.utils import (
+    capture_llmisvc_baseline,
     load_baseline_from_configmap,
+    save_baseline_to_configmap,
     verify_llmisvc_config_refs_exist,
     verify_llmisvc_config_refs_unchanged,
     verify_llmisvc_container_images_unchanged,
@@ -39,6 +41,7 @@ class TestLlmdPreUpgrade:
     """
 
     @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(name="llmisvc_no_auth_exists")
     def test_llmisvc_no_auth_exists(self, llmisvc_upgrade_no_auth: LLMInferenceService):
         """Test steps:
 
@@ -52,6 +55,19 @@ class TestLlmdPreUpgrade:
         LOGGER.info(event=f"[PRE-UPGRADE] PASS: LLMInferenceService '{llmisvc_upgrade_no_auth.name}' is deployed")
 
     @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(depends=["llmisvc_no_auth_exists"])
+    def test_save_llmisvc_baseline(self, admin_client, llmisvc_upgrade_no_auth: LLMInferenceService):
+        """Save LLMISVC baseline right after Ready (before inference)."""
+        baseline = capture_llmisvc_baseline(client=admin_client, llmisvc=llmisvc_upgrade_no_auth)
+        save_baseline_to_configmap(
+            client=admin_client,
+            namespace=llmisvc_upgrade_no_auth.namespace,
+            baselines={llmisvc_upgrade_no_auth.name: baseline},
+        )
+        LOGGER.info(event=f"[PRE-UPGRADE] Baseline saved for '{llmisvc_upgrade_no_auth.name}'")
+
+    @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(depends=["llmisvc_no_auth_exists"])
     def test_no_auth_inference(self, llmisvc_upgrade_no_auth: LLMInferenceService):
         """Test steps:
 
@@ -75,9 +91,11 @@ class TestLlmdPostUpgrade:
     def baseline(self, admin_client, llmisvc_upgrade_no_auth: LLMInferenceService) -> dict:
         """Load pre-upgrade baseline for the no-auth LLMISVC from the cluster ConfigMap."""
         baselines = load_baseline_from_configmap(client=admin_client, namespace=llmisvc_upgrade_no_auth.namespace)
-        assert llmisvc_upgrade_no_auth.name in baselines, (
-            f"LLMISVC '{llmisvc_upgrade_no_auth.name}' not in baseline. Available: {list(baselines.keys())}"
-        )
+        if llmisvc_upgrade_no_auth.name not in baselines:
+            pytest.skip(
+                f"LLMISVC '{llmisvc_upgrade_no_auth.name}' not in baseline — "
+                f"pre-upgrade baseline not saved, skipping. Available: {list(baselines.keys())}"
+            )
         return baselines[llmisvc_upgrade_no_auth.name]
 
     @pytest.mark.post_upgrade

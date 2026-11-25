@@ -1,7 +1,12 @@
 import pytest
+import structlog
+from kubernetes.dynamic import DynamicClient
+from ocp_resources.inference_service import InferenceService
 
 from tests.model_serving.model_server.upgrade.utils import (
+    capture_isvc_baseline,
     get_isvc_baseline,
+    save_baseline_to_configmap,
     verify_inference_generation,
     verify_isvc_internal_access,
     verify_isvc_pods_not_restarted_against_baseline,
@@ -16,8 +21,9 @@ from utilities.manifests.openvino import OPENVINO_KSERVE_INFERENCE_CONFIG
 
 pytestmark = [pytest.mark.rawdeployment, pytest.mark.usefixtures("valid_aws_config")]
 
+LOGGER = structlog.get_logger(name=__name__)
 
-@pytest.mark.usefixtures("capture_private_endpoint_upgrade_baseline")
+
 class TestPreUpgradePrivateEndpoint:
     """Pre-upgrade tests for private endpoint (internal-only) model serving."""
 
@@ -56,6 +62,22 @@ class TestPreUpgradePrivateEndpoint:
             protocol=Protocols.HTTP,
             use_default_query=True,
         )
+
+    @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(depends=["private_endpoint_isvc_created"])
+    def test_save_private_endpoint_baseline(
+        self,
+        admin_client: DynamicClient,
+        private_endpoint_inference_service_fixture: InferenceService,
+    ):
+        """Capture baseline for private endpoint ISVC and save to ConfigMap."""
+        baseline = capture_isvc_baseline(client=admin_client, isvc=private_endpoint_inference_service_fixture)
+        save_baseline_to_configmap(
+            client=admin_client,
+            namespace=private_endpoint_inference_service_fixture.namespace,
+            baselines={private_endpoint_inference_service_fixture.name: baseline},
+        )
+        LOGGER.info(event=f"[PRE-UPGRADE] Baseline saved for '{private_endpoint_inference_service_fixture.name}'")
 
 
 class TestPostUpgradePrivateEndpoint:

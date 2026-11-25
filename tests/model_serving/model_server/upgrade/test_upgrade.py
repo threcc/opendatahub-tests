@@ -1,7 +1,12 @@
 import pytest
+import structlog
+from kubernetes.dynamic import DynamicClient
+from ocp_resources.inference_service import InferenceService
 
 from tests.model_serving.model_server.upgrade.utils import (
+    capture_isvc_baseline,
     get_isvc_baseline,
+    save_baseline_to_configmap,
     verify_inference_generation,
     verify_isvc_pods_not_restarted_against_baseline,
     verify_model_status_loaded,
@@ -15,8 +20,9 @@ from utilities.manifests.openvino import OPENVINO_KSERVE_INFERENCE_CONFIG
 
 pytestmark = [pytest.mark.rawdeployment, pytest.mark.usefixtures("valid_aws_config")]
 
+LOGGER = structlog.get_logger(name=__name__)
 
-@pytest.mark.usefixtures("capture_upgrade_baseline")
+
 class TestPreUpgradeModelServer:
     """Validate raw deployment model inference before an operator upgrade.
 
@@ -27,6 +33,26 @@ class TestPreUpgradeModelServer:
     """
 
     @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(name="raw_deployment_exists")
+    def test_raw_deployment_pre_upgrade_exists(self, inference_service_fixture: InferenceService):
+        """Verify raw deployment InferenceService exists before upgrade"""
+        assert inference_service_fixture.exists, (
+            f"InferenceService {inference_service_fixture.name} does not exist"
+        )
+
+    @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(depends=["raw_deployment_exists"])
+    def test_save_baseline(self, admin_client: DynamicClient, inference_service_fixture: InferenceService):
+        baseline = capture_isvc_baseline(client=admin_client, isvc=inference_service_fixture)
+        save_baseline_to_configmap(
+            client=admin_client,
+            namespace=inference_service_fixture.namespace,
+            baselines={inference_service_fixture.name: baseline},
+        )
+        LOGGER.info(event=f"[PRE-UPGRADE] Baseline saved for '{inference_service_fixture.name}'")
+
+    @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(depends=["raw_deployment_exists"])
     def test_raw_deployment_pre_upgrade_inference(self, inference_service_fixture):
         """Test raw deployment model inference using internal route before upgrade"""
         verify_inference_response(

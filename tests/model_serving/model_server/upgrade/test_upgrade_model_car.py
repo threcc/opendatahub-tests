@@ -1,7 +1,11 @@
 import pytest
+import structlog
+from kubernetes.dynamic import DynamicClient
 
 from tests.model_serving.model_server.upgrade.utils import (
+    capture_isvc_baseline,
     get_isvc_baseline,
+    save_baseline_to_configmap,
     verify_inference_generation,
     verify_isvc_pods_not_restarted_against_baseline,
     verify_model_status_loaded,
@@ -15,12 +19,14 @@ from utilities.manifests.onnx import ONNX_INFERENCE_CONFIG
 
 pytestmark = pytest.mark.rawdeployment
 
+LOGGER = structlog.get_logger(name=__name__)
 
-@pytest.mark.usefixtures("capture_model_car_upgrade_baseline")
+
 class TestPreUpgradeModelCarServer:
     """Pre-upgrade tests for Model Car (OCI image) based model serving."""
 
     @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(name="model_car_exists")
     def test_model_car_pre_upgrade_exists(self, model_car_inference_service_fixture):
         """Verify Model Car InferenceService exists before upgrade"""
         assert model_car_inference_service_fixture.exists, (
@@ -28,11 +34,13 @@ class TestPreUpgradeModelCarServer:
         )
 
     @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(depends=["model_car_exists"])
     def test_model_car_pre_upgrade_model_loaded(self, model_car_inference_service_fixture):
         """Verify Model Car model is in Loaded state before upgrade"""
         verify_model_status_loaded(isvc=model_car_inference_service_fixture)
 
     @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(depends=["model_car_exists"])
     def test_model_car_pre_upgrade_inference(self, model_car_inference_service_fixture):
         """Verify Model Car inference before upgrade"""
         verify_inference_response(
@@ -42,6 +50,17 @@ class TestPreUpgradeModelCarServer:
             protocol=Protocols.HTTPS,
             use_default_query=True,
         )
+
+    @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(depends=["model_car_exists"])
+    def test_save_model_car_baseline(self, admin_client: DynamicClient, model_car_inference_service_fixture):
+        baseline = capture_isvc_baseline(client=admin_client, isvc=model_car_inference_service_fixture)
+        save_baseline_to_configmap(
+            client=admin_client,
+            namespace=model_car_inference_service_fixture.namespace,
+            baselines={model_car_inference_service_fixture.name: baseline},
+        )
+        LOGGER.info(event=f"[PRE-UPGRADE] Baseline saved for '{model_car_inference_service_fixture.name}'")
 
 
 class TestPostUpgradeModelCarServer:

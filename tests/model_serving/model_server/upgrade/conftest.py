@@ -1195,7 +1195,6 @@ def llmisvc_upgrade_no_auth(
             teardown=teardown_resources,
         ) as llmisvc:
             yield llmisvc
-            _capture_and_save_llmd_baseline(pytestconfig=pytestconfig, admin_client=admin_client, llmisvc=llmisvc)
 
 
 @pytest.fixture(scope="session")
@@ -1229,7 +1228,6 @@ def llmisvc_upgrade_auth_and_kueue(
             teardown=teardown_resources,
         ) as llmisvc:
             yield llmisvc
-            _capture_and_save_llmd_baseline(pytestconfig=pytestconfig, admin_client=admin_client, llmisvc=llmisvc)
 
 
 # Kueue for upgrade tests
@@ -1635,19 +1633,6 @@ def kserve_kueue_upgrade_inference_service(
             **isvc_kwargs,
         ) as isvc:
             yield isvc
-            # Only capture baseline if no pre-upgrade tests failed.
-            # The baseline represents the scaled and gated state after all validations pass.
-            if not getattr(pytestconfig, "_pre_upgrade_test_failed", False):
-                capture_and_save_isvc_kueue_baseline(
-                    pytestconfig=pytestconfig,
-                    admin_client=admin_client,
-                    isvc=isvc,
-                )
-            else:
-                LOGGER.warning(
-                    "Skipping baseline capture: pre-upgrade test(s) failed. "
-                    "Post-upgrade tests will not have a valid baseline for comparison."
-                )
 
 
 @pytest.fixture

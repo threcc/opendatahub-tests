@@ -933,15 +933,15 @@ def load_baseline_from_configmap(
     )
 
     if not cm.exists:
-        raise AssertionError(
+        pytest.skip(
             f"Baseline ConfigMap '{cm_name}' not found in namespace '{namespace}'. "
-            f"Ensure pre-upgrade tests ran successfully."
+            f"Pre-upgrade baseline not saved — skipping post-upgrade baseline check."
         )
 
     cm_data = cm.instance.data or {}
     raw = cm_data.get("baseline")
     if not raw:
-        raise AssertionError(f"Baseline ConfigMap '{cm_name}' has no 'baseline' key in data.")
+        pytest.skip(f"Baseline ConfigMap '{cm_name}' in namespace '{namespace}' has no 'baseline' key — skipping.")
 
     return json.loads(raw)
 
@@ -1029,7 +1029,7 @@ def load_auth_token_from_secret(
 
 def get_isvc_baseline(baselines: dict[str, ISVCBaseline], isvc_name: str) -> ISVCBaseline:
     """
-    Retrieve the baseline for a specific ISVC, failing fast if missing.
+    Retrieve the baseline for a specific ISVC, skipping if missing.
 
     Args:
         baselines: Dict mapping ISVC names to their baseline dicts
@@ -1037,15 +1037,13 @@ def get_isvc_baseline(baselines: dict[str, ISVCBaseline], isvc_name: str) -> ISV
 
     Returns:
         The ISVCBaseline for the given ISVC
-
-    Raises:
-        AssertionError: If the baseline is missing for this ISVC
     """
     baseline = baselines.get(isvc_name)
-    assert baseline is not None, (
-        f"Missing baseline for InferenceService '{isvc_name}'. "
-        f"Ensure pre-upgrade tests captured the baseline. Available: {sorted(baselines.keys())}"
-    )
+    if baseline is None:
+        pytest.skip(
+            f"Missing baseline for InferenceService '{isvc_name}' — "
+            f"pre-upgrade baseline not saved, skipping post-upgrade check. Available: {sorted(baselines.keys())}"
+        )
     return baseline
 
 

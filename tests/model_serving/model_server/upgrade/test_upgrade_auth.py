@@ -1,7 +1,12 @@
 import pytest
+import structlog
+from kubernetes.dynamic import DynamicClient
 
 from tests.model_serving.model_server.upgrade.utils import (
+    capture_isvc_baseline,
     get_isvc_baseline,
+    save_auth_token_to_secret,
+    save_baseline_to_configmap,
     verify_auth_enabled,
     verify_inference_generation,
     verify_isvc_pods_not_restarted_against_baseline,
@@ -12,15 +17,28 @@ from utilities.constants import Protocols
 from utilities.inference_utils import Inference, UserInference
 from utilities.manifests.openvino import OPENVINO_KSERVE_INFERENCE_CONFIG
 
+LOGGER = structlog.get_logger(name=__name__)
+
 pytestmark = [pytest.mark.rawdeployment, pytest.mark.usefixtures("valid_aws_config")]
 
 
-@pytest.mark.usefixtures("capture_auth_upgrade_baseline")
 class TestPreUpgradeAuthModelServer:
     """Pre-upgrade tests for authentication-enabled model serving."""
 
     @pytest.mark.pre_upgrade
-    def test_auth_raw_deployment_pre_upgrade_inference(
+    @pytest.mark.dependency(name="auth_pre_exists")
+    def test_auth_exists(self, auth_inference_service_fixture):
+        """Verify authenticated InferenceService exists before upgrade"""
+        assert auth_inference_service_fixture.exists, (
+            f"InferenceService {auth_inference_service_fixture.name} does not exist"
+        )
+        LOGGER.info(
+            event=f"[PRE-UPGRADE] PASS: InferenceService '{auth_inference_service_fixture.name}' exists"
+        )
+
+    @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(depends=["auth_pre_exists"])
+    def test_auth_inference(
         self,
         auth_inference_service_fixture,
         auth_inference_token_fixture,
@@ -36,9 +54,26 @@ class TestPreUpgradeAuthModelServer:
         )
 
     @pytest.mark.pre_upgrade
-    def test_auth_enabled_pre_upgrade(self, auth_inference_service_fixture):
-        """Verify authentication annotation is enabled on InferenceService before upgrade"""
-        verify_auth_enabled(isvc=auth_inference_service_fixture)
+    @pytest.mark.dependency(depends=["auth_pre_exists"])
+    def test_save_auth_baseline(
+        self,
+        admin_client: DynamicClient,
+        auth_inference_service_fixture,
+        auth_inference_token_fixture,
+    ):
+        """Capture ISVC baseline and save auth token for post-upgrade verification"""
+        baseline = capture_isvc_baseline(client=admin_client, isvc=auth_inference_service_fixture)
+        save_baseline_to_configmap(
+            client=admin_client,
+            namespace=auth_inference_service_fixture.namespace,
+            baselines={auth_inference_service_fixture.name: baseline},
+        )
+        save_auth_token_to_secret(
+            client=admin_client,
+            namespace=auth_inference_service_fixture.namespace,
+            token=str(auth_inference_token_fixture),
+        )
+        LOGGER.info(event=f"[PRE-UPGRADE] Baseline saved for '{auth_inference_service_fixture.name}'")
 
 
 class TestPostUpgradeAuthModelServer:

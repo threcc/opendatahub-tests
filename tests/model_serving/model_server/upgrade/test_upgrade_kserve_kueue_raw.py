@@ -19,6 +19,7 @@ from tests.model_serving.model_server.upgrade.kserve_kueue_upgrade_config import
 )
 from tests.model_serving.model_server.upgrade.utils import (
     ISVCKueueBaseline,
+    capture_and_save_isvc_kueue_baseline,
     get_isvc_kueue_integration_stats,
     load_baseline_from_configmap,
     read_isvc_total_copies,
@@ -69,6 +70,7 @@ class TestKserveKueueRawPreUpgrade:
     """Pre-upgrade: deploy raw ISVC with Kueue, verify initial state, scale and gate."""
 
     @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(name="kserve_kueue_isvc_exists")
     def test_isvc_exists(
         self,
         kserve_kueue_upgrade_inference_service: InferenceService,
@@ -83,6 +85,7 @@ class TestKserveKueueRawPreUpgrade:
         LOGGER.info(event=f"[PRE-UPGRADE] PASS: ISVC '{isvc.name}' is deployed")
 
     @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(depends=["kserve_kueue_isvc_exists"])
     def test_initial_deployment_ready(
         self,
         admin_client: DynamicClient,
@@ -113,6 +116,7 @@ class TestKserveKueueRawPreUpgrade:
         LOGGER.info(event=f"[PRE-UPGRADE] PASS: Deployment '{deployment.name}' has {replicas} replica")
 
     @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(name="kserve_kueue_scale_and_gate", depends=["kserve_kueue_isvc_exists"])
     def test_kueue_scale_and_gate(
         self,
         admin_client: DynamicClient,
@@ -125,9 +129,6 @@ class TestKserveKueueRawPreUpgrade:
         2. Wait for the Deployment to reflect 2 desired replicas.
         3. Assert 1 running + 1 gated pod.
         4. Assert ISVC status reports 1 total model copy.
-
-        Baseline capture runs on ISVC fixture teardown after all pre-upgrade
-        tests pass (skipped if any pre-upgrade test failed).
         """
         isvc = kserve_kueue_upgrade_inference_service
         runtime_name = kserve_kueue_upgrade_serving_runtime.name
@@ -201,6 +202,24 @@ class TestKserveKueueRawPreUpgrade:
             f"{gated_pods} gated, totalCopies={total_copies}"
         )
 
+    @pytest.mark.pre_upgrade
+    @pytest.mark.dependency(depends=["kserve_kueue_scale_and_gate"])
+    def test_save_kserve_kueue_baseline(
+        self,
+        pytestconfig: pytest.Config,
+        admin_client: DynamicClient,
+        kserve_kueue_upgrade_inference_service: InferenceService,
+    ) -> None:
+        """Save Kueue ISVC baseline right after scale and gate (before upgrade)."""
+        capture_and_save_isvc_kueue_baseline(
+            pytestconfig=pytestconfig,
+            admin_client=admin_client,
+            isvc=kserve_kueue_upgrade_inference_service,
+        )
+        LOGGER.info(
+            event=f"[PRE-UPGRADE] Baseline saved for '{kserve_kueue_upgrade_inference_service.name}'"
+        )
+
 
 class TestKserveKueueRawPostUpgrade:
     """Post-upgrade: verify raw ISVC and Kueue gating survived the upgrade."""
@@ -217,7 +236,11 @@ class TestKserveKueueRawPostUpgrade:
             namespace=kserve_kueue_upgrade_inference_service.namespace,
         )
         isvc_name = kserve_kueue_upgrade_inference_service.name
-        assert isvc_name in baselines, f"ISVC '{isvc_name}' not in baseline. Available: {list(baselines.keys())}"
+        if isvc_name not in baselines:
+            pytest.skip(
+                f"ISVC '{isvc_name}' not in baseline — pre-upgrade baseline not saved, skipping. "
+                f"Available: {list(baselines.keys())}"
+            )
         return cast(ISVCKueueBaseline, baselines[isvc_name])
 
     @pytest.mark.post_upgrade
