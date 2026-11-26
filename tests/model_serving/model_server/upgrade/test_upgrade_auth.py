@@ -32,9 +32,7 @@ class TestPreUpgradeAuthModelServer:
         assert auth_inference_service_fixture.exists, (
             f"InferenceService {auth_inference_service_fixture.name} does not exist"
         )
-        LOGGER.info(
-            event=f"[PRE-UPGRADE] PASS: InferenceService '{auth_inference_service_fixture.name}' exists"
-        )
+        LOGGER.info(event=f"[PRE-UPGRADE] PASS: InferenceService '{auth_inference_service_fixture.name}' exists")
 
     @pytest.mark.pre_upgrade
     @pytest.mark.dependency(depends=["auth_pre_exists"])
@@ -63,11 +61,14 @@ class TestPreUpgradeAuthModelServer:
     ):
         """Capture ISVC baseline and save auth token for post-upgrade verification"""
         baseline = capture_isvc_baseline(client=admin_client, isvc=auth_inference_service_fixture)
-        save_baseline_to_configmap(
+        cm = save_baseline_to_configmap(
             client=admin_client,
             namespace=auth_inference_service_fixture.namespace,
             baselines={auth_inference_service_fixture.name: baseline},
         )
+        assert cm.exists, f"Baseline ConfigMap '{cm.name}' not created in namespace '{cm.namespace}'"
+        assert cm.instance.data and "baseline" in cm.instance.data, "Baseline ConfigMap missing 'baseline' key"
+        LOGGER.info(event=f"[PRE-UPGRADE] Baseline saved for '{auth_inference_service_fixture.name}'", cm=cm.name)
         save_auth_token_to_secret(
             client=admin_client,
             namespace=auth_inference_service_fixture.namespace,

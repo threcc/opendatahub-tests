@@ -21,7 +21,7 @@ from tests.model_serving.model_server.upgrade.kserve_kueue_upgrade_config import
     KSERVE_KUEUE_POD_MEMORY_LIMIT,
     KSERVE_KUEUE_POD_MEMORY_REQUEST,
 )
-from tests.model_serving.model_server.utils import verify_inference_response
+from tests.model_serving.model_server.utils import skip_test, verify_inference_response
 from utilities.constants import (
     Annotations,
     DscComponents,
@@ -933,7 +933,7 @@ def load_baseline_from_configmap(
     )
 
     if not cm.exists:
-        pytest.skip(
+        skip_test(
             f"Baseline ConfigMap '{cm_name}' not found in namespace '{namespace}'. "
             f"Pre-upgrade baseline not saved — skipping post-upgrade baseline check."
         )
@@ -941,7 +941,7 @@ def load_baseline_from_configmap(
     cm_data = cm.instance.data or {}
     raw = cm_data.get("baseline")
     if not raw:
-        pytest.skip(f"Baseline ConfigMap '{cm_name}' in namespace '{namespace}' has no 'baseline' key — skipping.")
+        skip_test(f"Baseline ConfigMap '{cm_name}' in namespace '{namespace}' has no 'baseline' key — skipping.")
 
     return json.loads(raw)
 
@@ -1040,7 +1040,7 @@ def get_isvc_baseline(baselines: dict[str, ISVCBaseline], isvc_name: str) -> ISV
     """
     baseline = baselines.get(isvc_name)
     if baseline is None:
-        pytest.skip(
+        skip_test(
             f"Missing baseline for InferenceService '{isvc_name}' — "
             f"pre-upgrade baseline not saved, skipping post-upgrade check. Available: {sorted(baselines.keys())}"
         )

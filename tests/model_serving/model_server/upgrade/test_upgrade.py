@@ -36,20 +36,20 @@ class TestPreUpgradeModelServer:
     @pytest.mark.dependency(name="raw_deployment_exists")
     def test_raw_deployment_pre_upgrade_exists(self, inference_service_fixture: InferenceService):
         """Verify raw deployment InferenceService exists before upgrade"""
-        assert inference_service_fixture.exists, (
-            f"InferenceService {inference_service_fixture.name} does not exist"
-        )
+        assert inference_service_fixture.exists, f"InferenceService {inference_service_fixture.name} does not exist"
 
     @pytest.mark.pre_upgrade
     @pytest.mark.dependency(depends=["raw_deployment_exists"])
     def test_save_baseline(self, admin_client: DynamicClient, inference_service_fixture: InferenceService):
         baseline = capture_isvc_baseline(client=admin_client, isvc=inference_service_fixture)
-        save_baseline_to_configmap(
+        cm = save_baseline_to_configmap(
             client=admin_client,
             namespace=inference_service_fixture.namespace,
             baselines={inference_service_fixture.name: baseline},
         )
-        LOGGER.info(event=f"[PRE-UPGRADE] Baseline saved for '{inference_service_fixture.name}'")
+        assert cm.exists, f"Baseline ConfigMap '{cm.name}' not created in namespace '{cm.namespace}'"
+        assert cm.instance.data and "baseline" in cm.instance.data, "Baseline ConfigMap missing 'baseline' key"
+        LOGGER.info(event=f"[PRE-UPGRADE] Baseline saved for '{inference_service_fixture.name}'", cm=cm.name)
 
     @pytest.mark.pre_upgrade
     @pytest.mark.dependency(depends=["raw_deployment_exists"])

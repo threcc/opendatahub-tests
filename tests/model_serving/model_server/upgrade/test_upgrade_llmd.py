@@ -24,6 +24,7 @@ from tests.model_serving.model_server.upgrade.utils import (
     verify_llmisvc_restart_counts_unchanged,
     verify_llmisvc_url_unchanged,
 )
+from tests.model_serving.model_server.utils import skip_test
 from utilities.resources.llm_inference_service import LLMInferenceService
 
 LOGGER = structlog.get_logger(name=__name__)
@@ -59,12 +60,14 @@ class TestLlmdPreUpgrade:
     def test_save_llmisvc_baseline(self, admin_client, llmisvc_upgrade_no_auth: LLMInferenceService):
         """Save LLMISVC baseline right after Ready (before inference)."""
         baseline = capture_llmisvc_baseline(client=admin_client, llmisvc=llmisvc_upgrade_no_auth)
-        save_baseline_to_configmap(
+        cm = save_baseline_to_configmap(
             client=admin_client,
             namespace=llmisvc_upgrade_no_auth.namespace,
             baselines={llmisvc_upgrade_no_auth.name: baseline},
         )
-        LOGGER.info(event=f"[PRE-UPGRADE] Baseline saved for '{llmisvc_upgrade_no_auth.name}'")
+        assert cm.exists, f"Baseline ConfigMap '{cm.name}' not created in namespace '{cm.namespace}'"
+        assert cm.instance.data and "baseline" in cm.instance.data, "Baseline ConfigMap missing 'baseline' key"
+        LOGGER.info(event=f"[PRE-UPGRADE] Baseline saved for '{llmisvc_upgrade_no_auth.name}'", cm=cm.name)
 
     @pytest.mark.pre_upgrade
     @pytest.mark.dependency(depends=["llmisvc_no_auth_exists"])
@@ -92,7 +95,7 @@ class TestLlmdPostUpgrade:
         """Load pre-upgrade baseline for the no-auth LLMISVC from the cluster ConfigMap."""
         baselines = load_baseline_from_configmap(client=admin_client, namespace=llmisvc_upgrade_no_auth.namespace)
         if llmisvc_upgrade_no_auth.name not in baselines:
-            pytest.skip(
+            skip_test(
                 f"LLMISVC '{llmisvc_upgrade_no_auth.name}' not in baseline — "
                 f"pre-upgrade baseline not saved, skipping. Available: {list(baselines.keys())}"
             )

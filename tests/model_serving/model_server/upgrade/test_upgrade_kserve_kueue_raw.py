@@ -27,6 +27,7 @@ from tests.model_serving.model_server.upgrade.utils import (
     verify_isvc_pods_not_restarted_against_baseline,
     verify_kserve_kueue_upgrade_inference,
 )
+from tests.model_serving.model_server.utils import skip_test
 from utilities.constants import Timeout
 from utilities.general import create_isvc_label_selector_str
 from utilities.inference_utils import Inference
@@ -216,8 +217,22 @@ class TestKserveKueueRawPreUpgrade:
             admin_client=admin_client,
             isvc=kserve_kueue_upgrade_inference_service,
         )
+        # Verify baseline ConfigMap was created
+        from ocp_resources.config_map import ConfigMap
+
+        from tests.model_serving.model_server.upgrade.utils import UPGRADE_BASELINE_CM_NAME
+
+        cm = ConfigMap(
+            client=admin_client,
+            name=UPGRADE_BASELINE_CM_NAME,
+            namespace=kserve_kueue_upgrade_inference_service.namespace,
+        )
+        assert cm.exists, (
+            f"Baseline ConfigMap '{UPGRADE_BASELINE_CM_NAME}' not created in namespace '{kserve_kueue_upgrade_inference_service.namespace}'"
+        )
+        assert cm.instance.data and "baseline" in cm.instance.data, "Baseline ConfigMap missing 'baseline' key"
         LOGGER.info(
-            event=f"[PRE-UPGRADE] Baseline saved for '{kserve_kueue_upgrade_inference_service.name}'"
+            event=f"[PRE-UPGRADE] Baseline saved for '{kserve_kueue_upgrade_inference_service.name}'", cm=cm.name
         )
 
 
@@ -237,7 +252,7 @@ class TestKserveKueueRawPostUpgrade:
         )
         isvc_name = kserve_kueue_upgrade_inference_service.name
         if isvc_name not in baselines:
-            pytest.skip(
+            skip_test(
                 f"ISVC '{isvc_name}' not in baseline — pre-upgrade baseline not saved, skipping. "
                 f"Available: {list(baselines.keys())}"
             )

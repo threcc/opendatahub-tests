@@ -95,11 +95,14 @@ class TestPreUpgradeMetricsServer:
     @pytest.mark.dependency(depends=["metrics_exists"])
     def test_save_metrics_baseline(self, admin_client: DynamicClient, metrics_inference_service_fixture):
         baseline = capture_isvc_baseline(client=admin_client, isvc=metrics_inference_service_fixture)
-        save_baseline_to_configmap(
+        cm = save_baseline_to_configmap(
             client=admin_client,
             namespace=metrics_inference_service_fixture.namespace,
             baselines={metrics_inference_service_fixture.name: baseline},
         )
+        assert cm.exists, f"Baseline ConfigMap '{cm.name}' not created in namespace '{cm.namespace}'"
+        assert cm.instance.data and "baseline" in cm.instance.data, "Baseline ConfigMap missing 'baseline' key"
+        LOGGER.info(event=f"[PRE-UPGRADE] Baseline saved for '{metrics_inference_service_fixture.name}'", cm=cm.name)
 
 
 class TestPostUpgradeMetricsServer:
