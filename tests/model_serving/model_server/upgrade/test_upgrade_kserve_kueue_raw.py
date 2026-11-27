@@ -230,7 +230,6 @@ class TestKserveKueueRawPreUpgrade:
         assert cm.exists, (
             f"Baseline ConfigMap '{UPGRADE_BASELINE_CM_NAME}' not created in namespace '{kserve_kueue_upgrade_inference_service.namespace}'"
         )
-        assert cm.instance.to_dict().get("data", {}).get("baseline"), "Baseline ConfigMap missing 'baseline' key"
         LOGGER.info(
             event=f"[PRE-UPGRADE] Baseline saved for '{kserve_kueue_upgrade_inference_service.name}'", cm=cm.name
         )

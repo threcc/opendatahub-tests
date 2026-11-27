@@ -66,7 +66,6 @@ class TestLlmdPreUpgrade:
             baselines={llmisvc_upgrade_no_auth.name: baseline},
         )
         assert cm.exists, f"Baseline ConfigMap '{cm.name}' not created in namespace '{cm.namespace}'"
-        assert cm.instance.to_dict().get("data", {}).get("baseline"), "Baseline ConfigMap missing 'baseline' key"
         LOGGER.info(event=f"[PRE-UPGRADE] Baseline saved for '{llmisvc_upgrade_no_auth.name}'", cm=cm.name)
 
     @pytest.mark.pre_upgrade

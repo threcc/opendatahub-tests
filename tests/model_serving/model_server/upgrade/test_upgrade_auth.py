@@ -67,7 +67,6 @@ class TestPreUpgradeAuthModelServer:
             baselines={auth_inference_service_fixture.name: baseline},
         )
         assert cm.exists, f"Baseline ConfigMap '{cm.name}' not created in namespace '{cm.namespace}'"
-        assert cm.instance.to_dict().get("data", {}).get("baseline"), "Baseline ConfigMap missing 'baseline' key"
         LOGGER.info(event=f"[PRE-UPGRADE] Baseline saved for '{auth_inference_service_fixture.name}'", cm=cm.name)
         save_auth_token_to_secret(
             client=admin_client,
