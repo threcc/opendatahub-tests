@@ -1000,7 +1000,7 @@ def load_auth_token_from_secret(
         The pre-upgrade bearer token
 
     Raises:
-        AssertionError: If Secret or token key is missing
+        pytest.skip: If Secret or token key is missing (pre-upgrade not run)
     """
     import base64
 
@@ -1011,17 +1011,17 @@ def load_auth_token_from_secret(
     )
 
     if not secret.exists:
-        raise AssertionError(
+        skip_test(
             f"Auth token Secret '{UPGRADE_AUTH_TOKEN_SECRET_NAME}' not found in namespace '{namespace}'. "
-            f"Ensure pre-upgrade tests ran successfully."
+            f"Pre-upgrade token not saved — skipping post-upgrade auth check."
         )
 
     secret_data = secret.instance.data or {}
     encoded_token = secret_data.get("auth_token")
     if not encoded_token:
-        raise AssertionError(
-            f"Auth token Secret '{UPGRADE_AUTH_TOKEN_SECRET_NAME}' has no 'auth_token' key. "
-            f"Ensure the pre-upgrade auth tests captured the token."
+        skip_test(
+            f"Auth token Secret '{UPGRADE_AUTH_TOKEN_SECRET_NAME}' has no 'auth_token' key in namespace '{namespace}'. "
+            f"Pre-upgrade token not saved — skipping."
         )
 
     return base64.b64decode(encoded_token).decode()

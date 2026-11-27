@@ -514,7 +514,7 @@ def auth_inference_token_fixture(
         return RedactedString(
             value=load_auth_token_from_secret(
                 client=admin_client,
-                namespace=UPGRADE_NAMESPACE,
+                namespace=AUTH_UPGRADE_NAMESPACE,
             )
         )
 
