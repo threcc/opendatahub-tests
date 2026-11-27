@@ -123,10 +123,10 @@ def upgrade_baseline_fixture(
     pytestconfig: pytest.Config,
     admin_client: DynamicClient,
 ) -> dict[str, dict]:
-    """Load pre-upgrade baseline values from the cluster ConfigMap.
+    """Deprecated: kept for pre-upgrade compatibility only.
 
-    Only available during post-upgrade runs. Returns an empty dict during
-    pre-upgrade so fixtures that depend on it can be unconditionally wired.
+    Post-upgrade tests should load baseline directly from the ISVC's own
+    namespace via load_baseline_from_configmap (like LLMD tests do).
     """
     if not pytestconfig.option.post_upgrade:
         return {}

@@ -5,14 +5,14 @@ from ocp_resources.inference_service import InferenceService
 
 from tests.model_serving.model_server.upgrade.utils import (
     capture_isvc_baseline,
-    get_isvc_baseline,
+    load_baseline_from_configmap,
     save_baseline_to_configmap,
     verify_inference_generation,
     verify_isvc_pods_not_restarted_against_baseline,
     verify_model_status_loaded,
     verify_serving_runtime_generation,
 )
-from tests.model_serving.model_server.utils import verify_inference_response
+from tests.model_serving.model_server.utils import skip_test, verify_inference_response
 from utilities.constants import Protocols
 from utilities.inference_utils import Inference
 from utilities.manifests.onnx import ONNX_INFERENCE_CONFIG
@@ -74,6 +74,18 @@ class TestPostUpgradeModelServer:
         5. Send an inference request via the internal HTTP route and verify a successful response.
     """
 
+    @pytest.fixture(scope="class")
+    def baseline(self, admin_client, inference_service_fixture: InferenceService) -> dict:
+        """Load pre-upgrade baseline for '{inference_service_fixture.name}' from its own namespace."""
+        baselines = load_baseline_from_configmap(client=admin_client, namespace=inference_service_fixture.namespace)
+        if inference_service_fixture.name not in baselines:
+            skip_test(
+                f"ISVC '{inference_service_fixture.name}' not in baseline — "
+                f"pre-upgrade baseline not saved, skipping. Available: {list(baselines.keys())}"
+            )
+        return baselines[inference_service_fixture.name]
+
+
     @pytest.mark.post_upgrade
     @pytest.mark.dependency(name="isvc_exists")
     def test_raw_deployment_post_upgrade_inference_exists(self, inference_service_fixture):
@@ -83,13 +95,10 @@ class TestPostUpgradeModelServer:
     @pytest.mark.post_upgrade
     @pytest.mark.dependency(depends=["isvc_exists"])
     def test_raw_deployment_post_upgrade_inference_not_modified(
-        self, inference_service_fixture, upgrade_baseline_fixture
+        self, inference_service_fixture, baseline
     ):
         """Test that the raw deployment inference service is not modified in upgrade"""
-        baseline = get_isvc_baseline(
-            baselines=upgrade_baseline_fixture,
-            isvc_name=inference_service_fixture.name,
-        )
+        # baseline loaded from fixture
         verify_inference_generation(
             isvc=inference_service_fixture,
             expected_generation=baseline["isvc_observed_generation"],
@@ -98,13 +107,10 @@ class TestPostUpgradeModelServer:
     @pytest.mark.post_upgrade
     @pytest.mark.dependency(depends=["isvc_exists"])
     def test_raw_deployment_post_upgrade_runtime_not_modified(
-        self, inference_service_fixture, upgrade_baseline_fixture
+        self, inference_service_fixture, baseline
     ):
         """Test that the raw deployment runtime is not modified in upgrade"""
-        baseline = get_isvc_baseline(
-            baselines=upgrade_baseline_fixture,
-            isvc_name=inference_service_fixture.name,
-        )
+        # baseline loaded from fixture
         verify_serving_runtime_generation(
             isvc=inference_service_fixture,
             expected_generation=baseline["runtime_generation"],
@@ -116,13 +122,10 @@ class TestPostUpgradeModelServer:
         self,
         admin_client,
         inference_service_fixture,
-        upgrade_baseline_fixture,
+        baseline,
     ):
         """Verify InferenceService pods have not restarted beyond pre-upgrade baseline"""
-        baseline = get_isvc_baseline(
-            baselines=upgrade_baseline_fixture,
-            isvc_name=inference_service_fixture.name,
-        )
+        # baseline loaded from fixture
         verify_isvc_pods_not_restarted_against_baseline(
             client=admin_client,
             isvc=inference_service_fixture,

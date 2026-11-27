@@ -1,17 +1,18 @@
 import pytest
 import structlog
 from kubernetes.dynamic import DynamicClient
+from ocp_resources.inference_service import InferenceService
 
 from tests.model_serving.model_server.upgrade.utils import (
     capture_isvc_baseline,
-    get_isvc_baseline,
+    load_baseline_from_configmap,
     save_baseline_to_configmap,
     verify_auth_enabled,
     verify_inference_generation,
     verify_isvc_pods_not_restarted_against_baseline,
     verify_serving_runtime_generation,
 )
-from tests.model_serving.model_server.utils import verify_inference_response
+from tests.model_serving.model_server.utils import skip_test, verify_inference_response
 from utilities.constants import Protocols
 from utilities.inference_utils import Inference, UserInference
 from utilities.manifests.openvino import OPENVINO_KSERVE_INFERENCE_CONFIG
@@ -71,6 +72,18 @@ class TestPreUpgradeAuthModelServer:
 class TestPostUpgradeAuthModelServer:
     """Post-upgrade tests for authentication-enabled model serving."""
 
+    @pytest.fixture(scope="class")
+    def baseline(self, admin_client, auth_inference_service_fixture: InferenceService) -> dict:
+        """Load pre-upgrade baseline for '{auth_inference_service_fixture.name}' from its own namespace."""
+        baselines = load_baseline_from_configmap(client=admin_client, namespace=auth_inference_service_fixture.namespace)
+        if auth_inference_service_fixture.name not in baselines:
+            skip_test(
+                f"ISVC '{auth_inference_service_fixture.name}' not in baseline — "
+                f"pre-upgrade baseline not saved, skipping. Available: {list(baselines.keys())}"
+            )
+        return baselines[auth_inference_service_fixture.name]
+
+
     @pytest.mark.post_upgrade
     @pytest.mark.dependency(name="auth_isvc_exists")
     def test_auth_raw_deployment_post_upgrade_exists(self, auth_inference_service_fixture):
@@ -88,13 +101,10 @@ class TestPostUpgradeAuthModelServer:
     @pytest.mark.post_upgrade
     @pytest.mark.dependency(depends=["auth_isvc_exists"])
     def test_auth_raw_deployment_post_upgrade_not_modified(
-        self, auth_inference_service_fixture, upgrade_baseline_fixture
+        self, auth_inference_service_fixture, baseline
     ):
         """Verify authenticated InferenceService is not modified during upgrade"""
-        baseline = get_isvc_baseline(
-            baselines=upgrade_baseline_fixture,
-            isvc_name=auth_inference_service_fixture.name,
-        )
+        # baseline loaded from fixture
         verify_inference_generation(
             isvc=auth_inference_service_fixture,
             expected_generation=baseline["isvc_observed_generation"],
@@ -103,13 +113,10 @@ class TestPostUpgradeAuthModelServer:
     @pytest.mark.post_upgrade
     @pytest.mark.dependency(depends=["auth_isvc_exists"])
     def test_auth_raw_deployment_post_upgrade_runtime_not_modified(
-        self, auth_inference_service_fixture, upgrade_baseline_fixture
+        self, auth_inference_service_fixture, baseline
     ):
         """Verify ServingRuntime is not modified during upgrade"""
-        baseline = get_isvc_baseline(
-            baselines=upgrade_baseline_fixture,
-            isvc_name=auth_inference_service_fixture.name,
-        )
+        # baseline loaded from fixture
         verify_serving_runtime_generation(
             isvc=auth_inference_service_fixture,
             expected_generation=baseline["runtime_generation"],
@@ -184,13 +191,10 @@ class TestPostUpgradeAuthModelServer:
         self,
         admin_client,
         auth_inference_service_fixture,
-        upgrade_baseline_fixture,
+        baseline,
     ):
         """Verify InferenceService pods have not restarted beyond pre-upgrade baseline"""
-        baseline = get_isvc_baseline(
-            baselines=upgrade_baseline_fixture,
-            isvc_name=auth_inference_service_fixture.name,
-        )
+        # baseline loaded from fixture
         verify_isvc_pods_not_restarted_against_baseline(
             client=admin_client,
             isvc=auth_inference_service_fixture,

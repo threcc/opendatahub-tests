@@ -5,7 +5,7 @@ from ocp_resources.inference_service import InferenceService
 
 from tests.model_serving.model_server.upgrade.utils import (
     capture_isvc_baseline,
-    get_isvc_baseline,
+    load_baseline_from_configmap,
     save_baseline_to_configmap,
     verify_inference_generation,
     verify_isvc_internal_access,
@@ -14,7 +14,7 @@ from tests.model_serving.model_server.upgrade.utils import (
     verify_private_endpoint_url,
     verify_serving_runtime_generation,
 )
-from tests.model_serving.model_server.utils import verify_inference_response
+from tests.model_serving.model_server.utils import skip_test, verify_inference_response
 from utilities.constants import Protocols
 from utilities.inference_utils import Inference
 from utilities.manifests.openvino import OPENVINO_KSERVE_INFERENCE_CONFIG
@@ -86,6 +86,18 @@ class TestPreUpgradePrivateEndpoint:
 class TestPostUpgradePrivateEndpoint:
     """Post-upgrade tests for private endpoint (internal-only) model serving."""
 
+    @pytest.fixture(scope="class")
+    def baseline(self, admin_client, private_endpoint_inference_service_fixture: InferenceService) -> dict:
+        """Load pre-upgrade baseline for '{private_endpoint_inference_service_fixture.name}' from its own namespace."""
+        baselines = load_baseline_from_configmap(client=admin_client, namespace=private_endpoint_inference_service_fixture.namespace)
+        if private_endpoint_inference_service_fixture.name not in baselines:
+            skip_test(
+                f"ISVC '{private_endpoint_inference_service_fixture.name}' not in baseline — "
+                f"pre-upgrade baseline not saved, skipping. Available: {list(baselines.keys())}"
+            )
+        return baselines[private_endpoint_inference_service_fixture.name]
+
+
     @pytest.mark.post_upgrade
     @pytest.mark.dependency(name="private_endpoint_post_exists")
     def test_private_endpoint_post_upgrade_exists(self, private_endpoint_inference_service_fixture):
@@ -113,13 +125,10 @@ class TestPostUpgradePrivateEndpoint:
     @pytest.mark.post_upgrade
     @pytest.mark.dependency(depends=["private_endpoint_post_exists"])
     def test_private_endpoint_post_upgrade_not_modified(
-        self, private_endpoint_inference_service_fixture, upgrade_baseline_fixture
+        self, private_endpoint_inference_service_fixture, baseline
     ):
         """Verify InferenceService is not modified during upgrade"""
-        baseline = get_isvc_baseline(
-            baselines=upgrade_baseline_fixture,
-            isvc_name=private_endpoint_inference_service_fixture.name,
-        )
+        # baseline loaded from fixture
         verify_inference_generation(
             isvc=private_endpoint_inference_service_fixture,
             expected_generation=baseline["isvc_observed_generation"],
@@ -128,13 +137,10 @@ class TestPostUpgradePrivateEndpoint:
     @pytest.mark.post_upgrade
     @pytest.mark.dependency(depends=["private_endpoint_post_exists"])
     def test_private_endpoint_post_upgrade_runtime_not_modified(
-        self, private_endpoint_inference_service_fixture, upgrade_baseline_fixture
+        self, private_endpoint_inference_service_fixture, baseline
     ):
         """Verify ServingRuntime is not modified during upgrade"""
-        baseline = get_isvc_baseline(
-            baselines=upgrade_baseline_fixture,
-            isvc_name=private_endpoint_inference_service_fixture.name,
-        )
+        # baseline loaded from fixture
         verify_serving_runtime_generation(
             isvc=private_endpoint_inference_service_fixture,
             expected_generation=baseline["runtime_generation"],
@@ -167,13 +173,10 @@ class TestPostUpgradePrivateEndpoint:
         self,
         admin_client,
         private_endpoint_inference_service_fixture,
-        upgrade_baseline_fixture,
+        baseline,
     ):
         """Verify InferenceService pods have not restarted beyond pre-upgrade baseline"""
-        baseline = get_isvc_baseline(
-            baselines=upgrade_baseline_fixture,
-            isvc_name=private_endpoint_inference_service_fixture.name,
-        )
+        # baseline loaded from fixture
         verify_isvc_pods_not_restarted_against_baseline(
             client=admin_client,
             isvc=private_endpoint_inference_service_fixture,
