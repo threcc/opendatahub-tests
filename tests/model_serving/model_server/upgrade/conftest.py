@@ -518,7 +518,13 @@ def auth_inference_token_fixture(
             )
         )
 
-    return RedactedString(value=create_inference_token(model_service_account=auth_service_account_fixture))
+    token = create_inference_token(model_service_account=auth_service_account_fixture)
+    save_auth_token_to_secret(
+        client=admin_client,
+        namespace=auth_service_account_fixture.namespace,
+        token=token,
+    )
+    return RedactedString(value=token)
 
 
 @pytest.fixture(scope="session")

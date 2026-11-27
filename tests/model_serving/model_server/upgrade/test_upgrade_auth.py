@@ -5,7 +5,6 @@ from kubernetes.dynamic import DynamicClient
 from tests.model_serving.model_server.upgrade.utils import (
     capture_isvc_baseline,
     get_isvc_baseline,
-    save_auth_token_to_secret,
     save_baseline_to_configmap,
     verify_auth_enabled,
     verify_inference_generation,
@@ -67,22 +66,6 @@ class TestPreUpgradeAuthModelServer:
         )
         assert cm.exists, f"Baseline ConfigMap '{cm.name}' not created in namespace '{cm.namespace}'"
         LOGGER.info(event=f"[PRE-UPGRADE] Baseline saved for '{auth_inference_service_fixture.name}'", cm=cm.name)
-
-    @pytest.mark.pre_upgrade
-    @pytest.mark.dependency(depends=["auth_pre_exists"])
-    def test_save_auth_token(
-        self,
-        admin_client: DynamicClient,
-        auth_inference_service_fixture,
-        auth_inference_token_fixture,
-    ):
-        """Save auth token to Secret for post-upgrade verification (independent from baseline)."""
-        save_auth_token_to_secret(
-            client=admin_client,
-            namespace=auth_inference_service_fixture.namespace,
-            token=str(auth_inference_token_fixture),
-        )
-        LOGGER.info(event=f"[PRE-UPGRADE] Auth token saved for '{auth_inference_service_fixture.name}'")
 
 
 class TestPostUpgradeAuthModelServer:
